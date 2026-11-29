@@ -1,5 +1,10 @@
 # Changelog
 
+## 10.1.16 - 2026-11-30
+
+- Preserve shared module namespace identity and live bindings across lazy ESM
+  entries, so namespace imports keep their code-splitting boundaries (#48).
+
 ## 10.1.15 - 2026-11-27
 
 - Add `promise_wait: :infinity` to let QuickBEAM hosts control how long

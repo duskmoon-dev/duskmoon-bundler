@@ -1,5 +1,10 @@
 # Changelog
 
+## 10.1.16 - 2026-11-30
+
+- Preserve shared module namespace identity and live bindings across lazy ESM
+  entries, so namespace imports keep their code-splitting boundaries (#48).
+
 ## 10.1.13 - 2026-11-24
 
 - Serve embedded OXC helpers when the npm runtime is absent, so lowered
