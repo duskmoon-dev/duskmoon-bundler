@@ -1443,34 +1443,62 @@ defmodule DuskmoonBundler.BuilderTest do
                )
     end
 
-    test "falls back when a common chunk would conflate a module namespace" do
-      File.write!(Path.join(@fixture_dir, "src/namespace-shared.ts"), """
-      export const value = 'namespace-value'
+    test "shared module namespaces retain identity and live bindings across lazy entries" do
+      src = Path.join(@fixture_dir, "src")
+
+      File.write!(Path.join(src, "shared.js"), """
+      export const one = {}
+      export let two = 2
+      export function increment() { two++ }
+      export default one
       """)
 
-      File.write!(Path.join(@fixture_dir, "src/namespace-lazy.ts"), """
-      import * as shared from './namespace-shared'
-      export const lazyValue = shared.value
+      File.write!(Path.join(src, "other.js"), "export const extra = true")
+
+      File.write!(Path.join(src, "grid.js"), """
+      import first, * as values from "./shared.js"
+      import { extra } from "./other.js"
+      export { values, first, extra }
+      export const read = key => values[key]
       """)
 
-      File.write!(Path.join(@fixture_dir, "src/namespace-entry.ts"), """
-      import * as shared from './namespace-shared'
-      export const entryValue = shared.value
-      export const load = () => import('./namespace-lazy').then((module) => module.lazyValue)
+      File.write!(Path.join(src, "chart.js"), """
+      import * as values from "./shared.js"
+      import { one, increment } from "./shared.js"
+      import { extra } from "./other.js"
+      export { values, one, increment, extra }
+      """)
+
+      File.write!(Path.join(src, "main.js"), """
+      export const loadGrid = () => import("./grid.js")
+      export const loadChart = () => import("./chart.js")
       """)
 
       assert {:ok, result} =
                DuskmoonBundler.Builder.build(
-                 entry: Path.join(@fixture_dir, "src/namespace-entry.ts"),
+                 entry: Path.join(src, "main.js"),
                  outdir: @outdir,
+                 name: "main",
                  format: :esm,
-                 hash: false,
-                 minify: false,
-                 sourcemap: false
+                 hash: false
                )
 
-      assert result.chunks == []
-      assert File.read!(result.js.path) =~ "namespace-value"
+      assert length(result.manifest["main.js"].dynamicImports) == 2
+      assert result.manifest["main.js"].imports == []
+
+      assert {"true true true 3 false\n", 0} =
+               System.cmd("node", [
+                 "--input-type=module",
+                 "--eval",
+                 """
+                 globalThis.document = { querySelector: () => ({}) };
+                 const { loadGrid, loadChart } = await import("file://#{result.js.path}");
+                 const [grid, chart] = await Promise.all([loadGrid(), loadChart()]);
+                 chart.increment();
+                 console.log(grid.values === chart.values, grid.read("one") === chart.one,
+                   grid.first === chart.one, grid.read("two"), "extra" in grid.values);
+                 """
+               ])
     end
 
     test "no code splitting inlines literal dynamic imports" do

@@ -88,15 +88,21 @@ defmodule DuskmoonBundler.Builder.Rewriter do
         %{type: :import_specifier, imported: imported} ->
           Map.has_key?(names, binding_name(imported))
 
+        %{type: :import_namespace_specifier} ->
+          Map.has_key?(names, :namespace)
+
         _specifier ->
           false
       end)
 
     namespace? = Enum.any?(node.specifiers, &(&1.type == :import_namespace_specifier))
 
-    if aliased? and not namespace? do
+    if aliased? and (not namespace? or Map.has_key?(names, :namespace)) do
       bindings =
         Enum.map_join(node.specifiers, ", ", fn
+          %{type: :import_namespace_specifier, local: local} ->
+            names[:namespace] <> " as " <> source_span(code, local)
+
           %{type: :import_default_specifier, local: local} ->
             Map.get(names, "default", "default") <> " as " <> source_span(code, local)
 

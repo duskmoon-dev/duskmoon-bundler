@@ -692,14 +692,15 @@ defmodule DuskmoonBundler.Builder.Output do
 
       name_counts =
         requirements
-        |> Enum.flat_map(fn {_label, names} -> Enum.reject(names, &(&1 == :namespace)) end)
+        |> Enum.flat_map(fn {_label, names} ->
+          Enum.reject(names, &(&1 in [:namespace, :wildcard]))
+        end)
         |> Enum.frequencies()
 
       if chunk.type in [:common, :manual] do
         for {label, names} <- requirements,
             name <- names,
-            name != :namespace,
-            Map.get(name_counts, name) > 1,
+            name == :namespace or Map.get(name_counts, name, 0) > 1,
             do: {label, name}
       else
         []
@@ -710,6 +711,7 @@ defmodule DuskmoonBundler.Builder.Output do
       {prefix, identity, export_name} =
         case export do
           :default -> {"__duskmoon_default_", label, "default"}
+          :namespace -> {"__duskmoon_namespace_", label, :namespace}
           name -> {"__duskmoon_export_", label <> "\0" <> name, name}
         end
 
@@ -747,7 +749,7 @@ defmodule DuskmoonBundler.Builder.Output do
   defp facade_requirements_error(chunk_id, %{type: type}, requirements)
        when type in [:common, :manual] do
     namespace_labels =
-      for {label, names} <- requirements, MapSet.member?(names, :namespace), do: label
+      for {label, names} <- requirements, MapSet.member?(names, :wildcard), do: label
 
     if namespace_labels != [],
       do: {:ambiguous_namespace_exports, chunk_id, Enum.sort(namespace_labels)},
@@ -765,29 +767,24 @@ defmodule DuskmoonBundler.Builder.Output do
       |> Enum.sort_by(&elem(&1, 0))
 
     Enum.map_join(requirements, fn {label, names} ->
-      names =
-        names
-        |> Enum.reject(&(&1 == :namespace))
-        |> Enum.sort()
+      specifier = Jason.encode!(module_specifier(facade_label, label))
 
-      if names == [] do
-        ""
-      else
-        specifier = module_specifier(facade_label, label)
+      Enum.map_join(Enum.sort(names), fn
+        :namespace ->
+          "export * as #{export_aliases[label][:namespace]} from #{specifier};\n"
 
-        exports =
-          Enum.map_join(names, ", ", fn name ->
-            export_name = if name == :default, do: "default", else: name
-            original = module_export_name(export_name)
+        name ->
+          export_name = if name == :default, do: "default", else: name
+          original = module_export_name(export_name)
 
+          binding =
             case get_in(export_aliases, [label, export_name]) do
               nil -> original
               alias_name -> original <> " as " <> alias_name
             end
-          end)
 
-        "export { #{exports} } from #{Jason.encode!(specifier)};\n"
-      end
+          "export { #{binding} } from #{specifier};\n"
+      end)
     end)
   end
 
@@ -854,7 +851,7 @@ defmodule DuskmoonBundler.Builder.Output do
             Map.update(acc, source, names, &MapSet.union(&1, names))
 
           %{type: :export_all_declaration, source: %{value: source}}, acc ->
-            Map.update(acc, source, MapSet.new([:namespace]), &MapSet.put(&1, :namespace))
+            Map.update(acc, source, MapSet.new([:wildcard]), &MapSet.put(&1, :wildcard))
 
           _node, acc ->
             acc
