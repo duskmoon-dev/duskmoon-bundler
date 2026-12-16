@@ -1,5 +1,10 @@
 # Changelog
 
+## 10.1.17 - 2026-12-16
+
+- Keep vendor chunks and browser cache keys stable while Phoenix reloads
+  umbrella apps, preventing intermittent 404s in development (#55).
+
 ## 10.1.16 - 2026-11-30
 
 - Preserve shared module namespace identity and live bindings across lazy ESM

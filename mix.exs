@@ -4,7 +4,7 @@ defmodule DuskmoonToolchain.MixProject do
   def project do
     [
       apps_path: "apps",
-      version: "10.1.16",
+      version: "10.1.17",
       elixir: ">= 1.18.0",
       start_permanent: Mix.env() == :prod,
       dialyzer: [

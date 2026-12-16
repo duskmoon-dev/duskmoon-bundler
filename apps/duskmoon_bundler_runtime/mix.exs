@@ -1,7 +1,7 @@
 defmodule DuskmoonBundlerRuntime.MixProject do
   use Mix.Project
 
-  @version "10.1.16"
+  @version "10.1.17"
   @source_url "https://github.com/duskmoon-dev/duskmoon-bundler"
 
   def project do

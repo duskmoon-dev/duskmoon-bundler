@@ -2,7 +2,7 @@
 defmodule DuskmoonHologram.MixProject do
   use Mix.Project
 
-  @version "10.1.16"
+  @version "10.1.17"
 
   def aliases do
     [
