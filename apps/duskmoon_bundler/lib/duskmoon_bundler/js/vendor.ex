@@ -34,14 +34,15 @@ defmodule DuskmoonBundler.JS.Vendor do
     if :ets.whereis(@prebundles) == :undefined do
       prebundle(opts)
     else
-      key = {cache_dir(), opts}
+      dir = cache_dir()
+      key = {dir, opts}
 
       case current_prebundle?(key, opts) do
         true ->
           :cached
 
         false ->
-          :global.trans({{__MODULE__, cache_dir()}, self()}, fn ->
+          :global.trans({{__MODULE__, dir}, self()}, fn ->
             case current_prebundle?(key, opts) do
               true ->
                 :cached
@@ -73,10 +74,34 @@ defmodule DuskmoonBundler.JS.Vendor do
   end
 
   defp build_root do
-    if Mix.Project.get() do
-      Mix.Project.build_path()
-    else
-      Path.expand("_build")
+    {dir, config} = mix_project()
+
+    cond do
+      is_nil(config) ->
+        Path.expand("_build", dir)
+
+      path = config[:deps_build_path] || System.get_env("MIX_BUILD_PATH") ->
+        Path.expand(path, dir)
+
+      true ->
+        root = System.get_env("MIX_BUILD_ROOT") || config[:build_path] || "_build"
+        # Let Mix choose the target and environment (or shared) subdirectory.
+        Path.join(Path.expand(root, dir), Path.basename(Mix.Project.build_path(config)))
+    end
+  end
+
+  # Mix.Dep.in_dependency changes the VM-wide cwd before pushing a child
+  # and restores it after popping. Anchor paths to the project that owns
+  # the build, retrying if the stack changes while we read the config.
+  defp mix_project do
+    file = Mix.Project.project_file()
+    config = Mix.Project.config()
+    umbrella = config[:deps_build_path] && Mix.Project.parent_umbrella_project_file()
+
+    cond do
+      Mix.Project.project_file() != file -> mix_project()
+      file -> {Path.dirname(umbrella || file), config}
+      true -> {File.cwd!(), nil}
     end
   end
 
@@ -1609,7 +1634,12 @@ defmodule DuskmoonBundler.JS.Vendor do
   end
 
   defp project_root([module_dir | _]), do: Path.dirname(module_dir)
-  defp project_root([]), do: File.cwd!()
+  defp project_root([]), do: mix_project_dir()
+
+  defp mix_project_dir do
+    {dir, _config} = mix_project()
+    dir
+  end
 
   defp ensure_cache_dir do
     File.mkdir_p!(cache_dir())
@@ -1617,8 +1647,9 @@ defmodule DuskmoonBundler.JS.Vendor do
   end
 
   defp read_cached("chunks/" <> _ = specifier) do
-    chunks_dir = Path.join(cache_dir(), "chunks")
-    path = Path.expand(Path.join(cache_dir(), specifier <> ".js"))
+    dir = cache_dir()
+    chunks_dir = Path.join(dir, "chunks")
+    path = Path.expand(Path.join(dir, specifier <> ".js"))
 
     with true <- DuskmoonBundler.Path.inside?(path, chunks_dir),
          {:ok, _} = ok <- File.read(path) do
@@ -2005,12 +2036,10 @@ defmodule DuskmoonBundler.JS.Vendor do
     |> Enum.flat_map(&lockfiles_in/1)
   end
 
-  defp lockfile_roots([]), do: [File.cwd!()]
-
   defp lockfile_roots(module_dirs) do
     module_dirs
     |> Enum.map(&Path.dirname/1)
-    |> Kernel.++([File.cwd!()])
+    |> Kernel.++([mix_project_dir()])
     |> Enum.uniq()
   end
 

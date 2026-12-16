@@ -137,6 +137,30 @@ defmodule DuskmoonBundler.DevServerTest do
   end
 
   describe "vendor modules" do
+    test "vendor chunks and generations survive umbrella child reloads" do
+      # Mix changes the VM-wide working directory and project stack during reload.
+      dir =
+        Path.join(
+          System.tmp_dir!(),
+          "vendor-umbrella-#{Base.encode16(:crypto.strong_rand_bytes(8))}"
+        )
+
+      File.mkdir!(dir)
+      on_exit(fn -> File.rm_rf!(dir) end)
+
+      probe = Path.expand("../support/vendor_umbrella.exs", __DIR__)
+      ebin = Path.expand("lib/*/ebin", Mix.Project.build_path())
+
+      {output, status} =
+        System.cmd("elixir", ["--erl", "+S 2:2", "-pa", ebin, probe],
+          cd: dir,
+          env: [{"MIX_BUILD_ROOT", nil}, {"MIX_BUILD_PATH", nil}, {"MIX_ENV", "dev"}],
+          stderr_to_stdout: true
+        )
+
+      assert status == 0, output
+    end
+
     @tag :vendor_generation
     test "concurrent descendants retain the entry vendor graph while installed dependencies change" do
       for package <- ["editor-a", "editor-b", "singleton-state", "lazy-editor"] do
