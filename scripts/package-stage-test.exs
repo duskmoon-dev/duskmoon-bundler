@@ -63,6 +63,10 @@ defmodule PackageStageTest do
     assert File.exists?(Path.join([output, "duskmoon_oxc", "native/oxc_ex_nif/src/lib.rs"]))
     assert File.exists?(Path.join([output, "duskmoon_bundler", "priv/ts/dev/hmr-client.ts"]))
     assert File.exists?(Path.join([output, "duskmoon_bundler_runtime", "LICENSE"]))
+
+    assert File.read!(Path.join([output, "duskmoon_bundler", "mix.exs"])) =~
+             ~s({:plug, "~> 1.21"})
+
     hologram = Path.join(output, "duskmoon_hologram")
     assert File.regular?(Path.join(hologram, "docs/README.md"))
     assert File.regular?(Path.join(hologram, "assets/js/vendor/snabbdom/LICENSE"))

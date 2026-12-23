@@ -47,7 +47,7 @@ defmodule DuskmoonBundler.MixProject do
       {:rustler, "~> 0.36 or ~> 0.37 or ~> 0.38", optional: true, runtime: false},
       {:dotenvy, "~> 1.1"},
       {:lazy_html, "~> 0.1.0"},
-      {:plug, "~> 1.20.4"},
+      {:plug, "~> 1.21"},
       {:websock_adapter, "~> 0.5"},
       {:file_system, "~> 1.0"},
       {:jason, "~> 1.4"},

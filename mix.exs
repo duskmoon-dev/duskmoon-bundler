@@ -20,7 +20,7 @@ defmodule DuskmoonToolchain.MixProject do
     [
       {:ex_doc, "~> 0.40", runtime: false, override: true},
       {:gaoxy_http, "~> 0.16.6", only: [:dev, :test], runtime: false},
-      {:plug, "~> 1.20.4"},
+      {:plug, "~> 1.21"},
       {:websock_adapter, "~> 0.16.6", hex: :gaoxy_websock_adapter, override: true}
     ]
   end
