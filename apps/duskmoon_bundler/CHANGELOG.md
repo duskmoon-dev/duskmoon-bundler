@@ -1,5 +1,10 @@
 # Changelog
 
+## 10.1.18 - 2026-12-23
+
+- Require Plug `~> 1.21` so consumers get the upload directory permissions
+  fix and can upgrade to later compatible 1.x releases (#59).
+
 ## 10.1.17 - 2026-12-16
 
 - Keep vendor chunks and browser cache keys stable while Phoenix reloads
