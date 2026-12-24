@@ -11,22 +11,25 @@ defmodule OXC.Native do
       :rustler_precompiled
     )
 
-  use RustlerPrecompiled,
-    otp_app: :duskmoon_oxc,
-    crate: "oxc_ex_nif",
-    base_url: {OXC.NativeURL, :url},
-    force_build: build_from_source,
-    targets: ~w(
-      aarch64-apple-darwin
-      aarch64-unknown-linux-gnu
-      aarch64-unknown-linux-musl
-      x86_64-apple-darwin
-      x86_64-pc-windows-gnu
-      x86_64-unknown-freebsd
-      x86_64-unknown-linux-gnu
-      x86_64-unknown-linux-musl
-    ),
-    version: native_version
+  OXC.NativeDownload.with_retries(fn ->
+    use RustlerPrecompiled,
+      otp_app: :duskmoon_oxc,
+      crate: "oxc_ex_nif",
+      base_url: {OXC.NativeURL, :url},
+      max_retries: 0,
+      force_build: build_from_source,
+      targets: ~w(
+        aarch64-apple-darwin
+        aarch64-unknown-linux-gnu
+        aarch64-unknown-linux-musl
+        x86_64-apple-darwin
+        x86_64-pc-windows-gnu
+        x86_64-unknown-freebsd
+        x86_64-unknown-linux-gnu
+        x86_64-unknown-linux-musl
+      ),
+      version: native_version
+  end)
 
   @spec parse(iodata(), String.t()) :: {:ok, map()} | {:error, list()}
   def parse(_source, _filename), do: :erlang.nif_error(:nif_not_loaded)

@@ -23,30 +23,6 @@ defmodule NativeDownloadFailureTest do
       Process.exit(server, :normal)
     end)
 
-    bin = Path.join(temp, "bin")
-    File.mkdir_p!(bin)
-    trap = Path.join(temp, "compiler.log")
-
-    for compiler <- ~w(cargo rustc zig cc gcc clang) do
-      path = Path.join(bin, compiler)
-
-      File.write!(
-        path,
-        "#!/bin/sh\nprintf '%s\\n' \"$0 $*\" >> \"$DUSKMOON_COMPILER_LOG\"\nexit 97\n"
-      )
-
-      File.chmod!(path, 0o755)
-    end
-
-    lib = Path.join(temp, "_build/dev/lib/download_failure")
-    ebin = Path.join(lib, "ebin")
-    File.mkdir_p!(ebin)
-
-    File.write!(
-      Path.join(ebin, "download_failure.app"),
-      "{application, download_failure, [{vsn, \"0.0.0\"}, {modules, []}, {applications, [kernel, stdlib, elixir]}]}."
-    )
-
     module = "Elixir.DownloadFailure.Native"
 
     filename =
@@ -97,6 +73,172 @@ defmodule NativeDownloadFailureTest do
     end
     """
 
+    {output, status, lib} = run_probe(temp, source, backend, flag)
+    assert status != 0, output
+
+    case failure do
+      :missing -> assert output =~ "404", output
+      :corrupt -> assert output =~ "checksum" and output =~ "match", output
+    end
+
+    assert Path.wildcard(Path.join(lib, "priv/**/*.so")) == []
+  end
+
+  for scenario <- [:refresh, :expired, :corrupt_after_refresh] do
+    @scenario scenario
+
+    test "OXC lint download with an expired redirect: #{scenario}", %{tmp_dir: temp} do
+      run_redirect!(@scenario, temp)
+    end
+  end
+
+  defp run_redirect!(scenario, temp) do
+    # Exercise the real compile-time callback and NIF loader with a local archive.
+    name = "liboxc_lint_nif-v9.16.17-nif-2.15-x86_64-unknown-linux-gnu.so"
+    nif = Path.join(@root, "_build/dev/lib/duskmoon_oxc/priv/native/oxc_lint_nif.so")
+    archive = Path.join(temp, name <> ".tar.gz")
+
+    :ok =
+      :erl_tar.create(
+        String.to_charlist(archive),
+        [{String.to_charlist(name), String.to_charlist(nif)}],
+        [:compressed]
+      )
+
+    body = File.read!(archive)
+    hash = Base.encode16(:crypto.hash(:sha256, body), case: :lower)
+
+    File.write!(
+      Path.join(temp, "checksum-Elixir.OXC.Lint.Native.exs"),
+      inspect(%{Path.basename(archive) => "sha256:" <> hash})
+    )
+
+    {:ok, listener} =
+      :gen_tcp.listen(0, [:binary, active: false, ip: {127, 0, 0, 1}, packet: :line])
+
+    {:ok, {_, port}} = :inet.sockname(listener)
+    owner = self()
+    spawn_link(fn -> serve_redirect(listener, owner, scenario, body, 0) end)
+    on_exit(fn -> :gen_tcp.close(listener) end)
+
+    # Keep extraction out of the source build and redirect only the release origin.
+    native =
+      Path.join(@root, "apps/duskmoon_oxc/lib/oxc/lint/native.ex")
+      |> File.read!()
+      |> String.replace(":duskmoon_oxc", ":download_failure")
+      |> String.replace("{OXC.NativeURL, :url}", "{FixtureURL, :url}")
+
+    source = """
+    Mix.start()
+    defmodule FixtureProject do
+      use Mix.Project
+      def project, do: [app: :download_failure, version: "9.16.17"]
+    end
+    defmodule FixtureURL do
+      def url(file), do: OXC.NativeURL.resolve("http://127.0.0.1:#{port}/release/" <> file)
+    end
+    Application.load(:download_failure)
+    #{native}
+    {:ok, _} = OXC.Lint.Native.lint("const x = 1;", "fixture.js", [], [], false)
+    """
+
+    {output, status, lib} = run_probe(temp, source, :rustler_precompiled, "OXC_EX_BUILD")
+    assert_received :head
+    assert_received :expired
+
+    case scenario do
+      :expired ->
+        assert status != 0 and output =~ "618", output
+
+        for _ <- 1..3 do
+          assert_received :head
+          assert_received :expired
+        end
+
+      _ ->
+        assert_received :head
+        assert_received :fresh
+
+        if scenario == :refresh do
+          assert status == 0, output
+        else
+          assert status != 0 and output =~ "checksum", output
+        end
+    end
+
+    refute_received :head
+    refute_received :expired
+    refute_received :fresh
+    if scenario != :refresh, do: assert(Path.wildcard(Path.join(lib, "priv/**/*.so")) == [])
+  end
+
+  defp serve_redirect(listener, owner, scenario, body, count) do
+    case :gen_tcp.accept(listener) do
+      {:ok, socket} ->
+        {:ok, request} = :gen_tcp.recv(socket, 0, 5_000)
+        :ok = read_headers(socket)
+
+        {status, data, next} =
+          case request do
+            "HEAD /release/" <> _ ->
+              send(owner, :head)
+              target = if count == 0 or scenario == :expired, do: "/expired", else: "/fresh"
+              {"302 Found\r\nLocation: " <> target, "", count + 1}
+
+            "GET /expired " <> _ ->
+              send(owner, :expired)
+              {"618 jwt:expired", "", count}
+
+            "GET /fresh " <> _ ->
+              send(owner, :fresh)
+              {"200 OK", if(scenario == :corrupt_after_refresh, do: "corrupt", else: body), count}
+          end
+
+        :gen_tcp.send(socket, [
+          "HTTP/1.1 #{status}\r\nContent-Length: #{byte_size(data)}\r\nConnection: close\r\n\r\n",
+          data
+        ])
+
+        :gen_tcp.close(socket)
+        serve_redirect(listener, owner, scenario, body, next)
+
+      {:error, :closed} ->
+        :ok
+    end
+  end
+
+  defp read_headers(socket) do
+    case :gen_tcp.recv(socket, 0, 5_000) do
+      {:ok, "\r\n"} -> :ok
+      {:ok, _header} -> read_headers(socket)
+    end
+  end
+
+  defp run_probe(temp, source, backend, flag) do
+    bin = Path.join(temp, "bin")
+    File.mkdir_p!(bin)
+    trap = Path.join(temp, "compiler.log")
+
+    for compiler <- ~w(cargo rustc zig cc gcc clang) do
+      path = Path.join(bin, compiler)
+
+      File.write!(
+        path,
+        "#!/bin/sh\nprintf '%s\\n' \"$0 $*\" >> \"$DUSKMOON_COMPILER_LOG\"\nexit 97\n"
+      )
+
+      File.chmod!(path, 0o755)
+    end
+
+    lib = Path.join(temp, "_build/dev/lib/download_failure")
+    ebin = Path.join(lib, "ebin")
+    File.mkdir_p!(ebin)
+
+    File.write!(
+      Path.join(ebin, "download_failure.app"),
+      "{application, download_failure, [{vsn, \"0.0.0\"}, {modules, []}, {applications, [kernel, stdlib, elixir]}]}."
+    )
+
     File.write!(Path.join(temp, "probe.exs"), source)
     paths = Path.wildcard(Path.join(@root, "_build/dev/lib/*/ebin"))
 
@@ -124,15 +266,8 @@ defmodule NativeDownloadFailureTest do
         ]
       )
 
-    assert status != 0, output
-
-    case failure do
-      :missing -> assert output =~ "404", output
-      :corrupt -> assert output =~ "checksum" and output =~ "match", output
-    end
-
     refute File.exists?(trap), output
-    assert Path.wildcard(Path.join(lib, "priv/**/*.so")) == []
+    {output, status, lib}
   end
 
   defp serve(listener, failure) do
