@@ -1,5 +1,10 @@
 # Changelog
 
+## 10.1.19 - 2026-12-25
+
+- Let JavaScript formatting and checks use formatter settings or defaults
+  when a build profile specifies `:esm`, `:iife` or `:cjs` output (#60).
+
 ## 10.1.18 - 2026-12-23
 
 - Require Plug `~> 1.21` so consumers get the upload directory permissions

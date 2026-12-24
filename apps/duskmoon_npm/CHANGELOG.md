@@ -1,5 +1,10 @@
 # Changelog
 
+## 10.1.19 - 2026-12-25
+
+- Keep required and optional peer metadata when updating npm packages so
+  compatible locked peers survive upgrades and obsolete peers are pruned (#56).
+
 ## 10.1.14 - 2026-11-26
 
 - Add `mix npm.check-updates` to preview new npm dependency versions.

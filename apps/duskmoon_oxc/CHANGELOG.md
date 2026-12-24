@@ -1,5 +1,10 @@
 # Changelog
 
+## 10.1.19 - 2026-12-25
+
+- Resolve the OXC release redirect again on download retries so an expired
+  signed URL can recover within the existing four attempts (#61).
+
 ## Unreleased
 
 ### Changed
