@@ -28,10 +28,13 @@ defmodule DuskmoonBundler.JS.Format do
   def load_config(profile \\ nil) do
     profile_config = if profile, do: Application.get_env(:duskmoon_bundler, profile, []), else: []
 
-    case Keyword.get(profile_config, :format) || Application.get_env(:duskmoon_bundler, :format) do
-      nil -> load_json_config()
-      opts when is_list(opts) -> opts
-    end
+    # Build output atoms share the :format key with formatter options.
+    formats = [
+      Keyword.get(profile_config, :format),
+      Application.get_env(:duskmoon_bundler, :format)
+    ]
+
+    Enum.find(formats, &is_list/1) || load_json_config()
   end
 
   def load_json_config do

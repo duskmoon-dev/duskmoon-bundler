@@ -12,6 +12,7 @@ defmodule DuskmoonBundler.JsCheckTest do
     on_exit(fn -> File.rm_rf!(@tmp_dir) end)
     original_root = Application.get_env(:duskmoon_bundler, :root)
     original_lint = Application.get_env(:duskmoon_bundler, :lint)
+    original_format = Application.get_env(:duskmoon_bundler, :format)
     original_sources = Application.get_env(:duskmoon_bundler, :sources)
     Application.put_env(:duskmoon_bundler, :root, @tmp_dir)
 
@@ -23,6 +24,10 @@ defmodule DuskmoonBundler.JsCheckTest do
       if original_lint,
         do: Application.put_env(:duskmoon_bundler, :lint, original_lint),
         else: Application.delete_env(:duskmoon_bundler, :lint)
+
+      if original_format,
+        do: Application.put_env(:duskmoon_bundler, :format, original_format),
+        else: Application.delete_env(:duskmoon_bundler, :format)
 
       if original_sources,
         do: Application.put_env(:duskmoon_bundler, :sources, original_sources),
@@ -86,6 +91,40 @@ defmodule DuskmoonBundler.JsCheckTest do
       end)
 
     assert output =~ "no-debugger"
+  end
+
+  test "named build output formats use global formatter options" do
+    profile = :js_check_output_profile
+    original = Application.get_env(:duskmoon_bundler, profile)
+
+    on_exit(fn ->
+      if original,
+        do: Application.put_env(:duskmoon_bundler, profile, original),
+        else: Application.delete_env(:duskmoon_bundler, profile)
+    end)
+
+    source = Path.join(@tmp_dir, "app.mjs")
+    Application.put_env(:duskmoon_bundler, :format, bracket_spacing: false)
+
+    for output_format <- [:esm, :iife, :cjs] do
+      File.write!(source, "export const value={ answer:42 };\n")
+
+      Application.put_env(:duskmoon_bundler, profile,
+        root: @tmp_dir,
+        sources: ["**/*.mjs"],
+        format: output_format,
+        lint: [rules: %{}]
+      )
+
+      capture_io(fn -> Format.run(["js_check_output_profile"]) end)
+      assert File.read!(source) == "export const value = {answer: 42};\n"
+
+      output =
+        capture_io(fn -> Mix.Tasks.DuskmoonBundler.Js.Check.run(["js_check_output_profile"]) end)
+
+      assert output =~ "All 1 files formatted"
+      assert DuskmoonBundler.Config.build(profile).format == output_format
+    end
   end
 
   test "type-aware check reports tsgolint diagnostics" do
