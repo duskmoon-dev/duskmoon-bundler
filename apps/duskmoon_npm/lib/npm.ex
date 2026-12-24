@@ -840,6 +840,8 @@ defmodule NPM do
            tarball: info.dist.tarball,
            dependencies: info.dependencies,
            optional_dependencies: Map.get(info, :optional_dependencies, %{}),
+           peer_dependencies: Map.get(info, :peer_dependencies, %{}),
+           peer_dependencies_meta: Map.get(info, :peer_dependencies_meta, %{}),
            has_install_script: Map.get(info, :has_install_script, false)
          }}
 
@@ -925,6 +927,8 @@ defmodule NPM do
                tarball: info.dist.tarball,
                dependencies: info.dependencies,
                optional_dependencies: Map.get(info, :optional_dependencies, %{}),
+               peer_dependencies: Map.get(info, :peer_dependencies, %{}),
+               peer_dependencies_meta: Map.get(info, :peer_dependencies_meta, %{}),
                has_install_script: Map.get(info, :has_install_script, false)
              }}
 

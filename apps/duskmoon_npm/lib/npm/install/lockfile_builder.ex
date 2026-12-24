@@ -20,6 +20,8 @@ defmodule NPM.Install.LockfileBuilder do
          tarball: info.dist.tarball,
          dependencies: info.dependencies,
          optional_dependencies: info.optional_dependencies,
+         peer_dependencies: Map.get(info, :peer_dependencies, %{}),
+         peer_dependencies_meta: Map.get(info, :peer_dependencies_meta, %{}),
          has_install_script: info.has_install_script
        }}
     end

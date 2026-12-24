@@ -774,8 +774,11 @@ defmodule NPM.Lockfile do
     |> maybe_put("hasInstallScript", if(Map.get(entry, :has_install_script, false), do: true))
     |> maybe_put("optional", if(Map.get(entry, :optional, false), do: true))
     |> maybe_put("peer", if(Map.get(entry, :peer, false), do: true))
-    |> maybe_put("peerDependencies", Map.get(entry, :peer_dependencies))
-    |> maybe_put("peerDependenciesMeta", Map.get(entry, :peer_dependencies_meta))
+    |> maybe_put("peerDependencies", empty_to_nil(Map.get(entry, :peer_dependencies, %{})))
+    |> maybe_put(
+      "peerDependenciesMeta",
+      empty_to_nil(Map.get(entry, :peer_dependencies_meta, %{}))
+    )
     |> maybe_put("os", Map.get(entry, :os))
     |> maybe_put("cpu", Map.get(entry, :cpu))
   end

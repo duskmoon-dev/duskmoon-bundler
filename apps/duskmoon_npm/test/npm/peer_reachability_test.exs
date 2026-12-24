@@ -87,6 +87,138 @@ defmodule NPM.PeerReachabilityTest do
     assert {:ok, ^flat} = NPM.Lockfile.read()
   end
 
+  test "upgrading a consumer retains compatible locked peers and current registry metadata" do
+    obsolete = "@fixture-peer/obsolete"
+    assert {:ok, flat} = NPM.Lockfile.read()
+
+    flat =
+      flat
+      |> put_in([@react_dom, :peer_dependencies, obsolete], "^1.0.0")
+      |> Map.put(obsolete, entry(obsolete, "1.0.0", peer: true))
+
+    write_cached_package!(obsolete, "1.0.0")
+    assert :ok = NPM.Lockfile.write(flat)
+
+    peers = %{@react => "^18.0.0", @types => "*", @absent => "*"}
+    meta = %{@types => %{"optional" => true}, @absent => %{"optional" => true}}
+    put_packument!(@react_dom, "18.3.0", peers: peers, meta: meta)
+    write_cached_package!(@react_dom, "18.3.0")
+
+    write_json!("package.json", %{
+      "name" => "peer-root",
+      "dependencies" => %{@react_dom => "18.3.0"}
+    })
+
+    capture_io(fn -> assert :ok = NPM.install() end)
+    assert {:ok, %{"packages" => packages}} = NPM.JSON.read_file("package-lock.json")
+    consumer = packages["node_modules/#{@react_dom}"]
+    assert consumer["version"] == "18.3.0"
+    assert consumer["peerDependencies"] == peers
+    assert consumer["peerDependenciesMeta"] == meta
+
+    for {name, version} <- [{@react, "18.2.0"}, {@types, "18.0.0"}] do
+      assert packages["node_modules/#{name}"]["version"] == version
+      assert packages["node_modules/#{name}"]["peer"] == true
+      assert File.exists?(Path.join(["node_modules", name, "package.json"]))
+    end
+
+    for name <- [obsolete, @scheduler, @widget, @absent],
+        do: refute(Map.has_key?(packages, "node_modules/#{name}"))
+
+    assert_frozen_and_idempotent!()
+  end
+
+  test "upgrading a consumer that drops a peer prunes the obsolete peer" do
+    put_packument!(@react_dom, "18.3.0")
+    write_cached_package!(@react_dom, "18.3.0")
+    assert {:ok, root} = NPM.JSON.read_file("package.json")
+    write_json!("package.json", put_in(root, ["dependencies", @react_dom], "18.3.0"))
+
+    capture_io(fn -> assert :ok = NPM.install() end)
+    assert {:ok, %{"packages" => packages}} = NPM.JSON.read_file("package-lock.json")
+    refute Map.has_key?(packages, "node_modules/#{@react}")
+    refute Map.has_key?(packages["node_modules/#{@react_dom}"], "peerDependencies")
+    refute Map.has_key?(packages["node_modules/#{@react_dom}"], "peerDependenciesMeta")
+    assert packages["node_modules/#{@types}"]["version"] == "18.0.0"
+    assert_frozen_and_idempotent!()
+  end
+
+  test "fresh resolution preserves peer metadata on flat and nested package records" do
+    peers = %{@react => "^18.0.0", @types => "*", @absent => "*"}
+    meta = %{@types => %{"optional" => true}, @absent => %{"optional" => true}}
+
+    put_packument!(@react_dom, "18.2.0", dependencies: %{@scheduler => "0.23.0"})
+
+    put_packument!(@widget, "1.0.0",
+      dependencies: %{@scheduler => "1.0.0"},
+      peers: peers,
+      meta: meta
+    )
+
+    put_packument!(@react, "18.2.0")
+    put_packument!(@types, "18.0.0")
+    put_packument!(@scheduler, "0.23.0", peers: peers, meta: meta)
+    put_packument!(@scheduler, "1.0.0", peers: peers, meta: meta)
+    write_cached_package!(@scheduler, "1.0.0")
+
+    write_json!("package.json", %{
+      "name" => "peer-root",
+      "dependencies" => %{
+        @react_dom => "18.2.0",
+        @widget => "1.0.0",
+        @react => "18.2.0",
+        @types => "18.0.0"
+      }
+    })
+
+    capture_io(fn -> assert :ok = NPM.install(force_resolve: true) end)
+    assert {:ok, %{"packages" => packages}} = NPM.JSON.read_file("package-lock.json")
+
+    for location <- [
+          "node_modules/#{@widget}",
+          "node_modules/#{@react_dom}/node_modules/#{@scheduler}",
+          "node_modules/#{@widget}/node_modules/#{@scheduler}"
+        ] do
+      assert packages[location]["peerDependencies"] == peers
+      assert packages[location]["peerDependenciesMeta"] == meta
+    end
+
+    assert_frozen_and_idempotent!()
+  end
+
+  defp assert_frozen_and_idempotent! do
+    written = File.read!("package-lock.json")
+    capture_io(fn -> assert :ok = NPM.install(frozen: true) end)
+    output = capture_io(fn -> assert :ok = NPM.install() end)
+    assert output =~ "Already up to date."
+    assert File.read!("package-lock.json") == written
+  end
+
+  defp put_packument!(name, version, opts \\ []) do
+    previous =
+      case NPM.PackumentCache.get(name) do
+        {:ok, packument} -> packument.versions
+        :miss -> %{}
+      end
+
+    info = %{
+      dependencies: Keyword.get(opts, :dependencies, %{}),
+      optional_dependencies: %{},
+      peer_dependencies: Keyword.get(opts, :peers, %{}),
+      peer_dependencies_meta: Keyword.get(opts, :meta, %{}),
+      dist: %{
+        tarball: "https://registry.npmjs.org/#{name}/-/#{Path.basename(name)}-#{version}.tgz",
+        integrity: @fixture_integrity
+      },
+      has_install_script: false,
+      deprecated: nil,
+      created_at: nil,
+      published_at: nil
+    }
+
+    NPM.PackumentCache.put(name, %{name: name, versions: Map.put(previous, version, info)})
+  end
+
   defp peer_fixture! do
     write_json!("package.json", %{
       "name" => "peer-root",
